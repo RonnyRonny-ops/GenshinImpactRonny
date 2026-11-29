@@ -36,8 +36,8 @@ function newCode() {
   return c;
 }
 
-const PREP_MS = { music: 3500, charm: 3500, burst: 2500 };
-const KINDS = ['music', 'charm', 'burst'];
+const PREP_MS = { music: 3500, charm: 3500, burst: 2500, quiz: 2000 };
+const KINDS = ['music', 'charm', 'burst', 'quiz'];
 const isAudio = (k) => k === 'music' || k === 'charm';
 const REVEAL_MS = 7000;
 const MAX_PLAYERS_CAP = 100;
@@ -46,12 +46,13 @@ const MAX_PLAYERS_CAP = 100;
 const rooms = new Map();
 
 function sanitizeSettings(s = {}, prev = {}) {
-  const mode = ['music', 'charm', 'burst', 'mixed'].includes(s.mode) ? s.mode : (prev.mode || 'music');
+  const mode = ['music', 'charm', 'burst', 'quiz', 'mixed'].includes(s.mode) ? s.mode : (prev.mode || 'music');
   return {
     mode,
-    rounds: clampInt(s.rounds, 3, 30, prev.rounds || 10),
+    rounds: clampInt(s.rounds, 3, 50, prev.rounds || 10),
     musicTime: clampInt(s.musicTime, 8, 30, prev.musicTime || 15),
     burstTime: clampInt(s.burstTime, 6, 30, prev.burstTime || 12),
+    quizTime: clampInt(s.quizTime, 8, 40, prev.quizTime || 15),
     maxPlayers: clampInt(s.maxPlayers, 2, MAX_PLAYERS_CAP, prev.maxPlayers || 50),
     autoNext: s.autoNext === undefined ? (prev.autoNext ?? true) : !!s.autoNext,
   };
@@ -80,7 +81,19 @@ function sanitizeLibrary(lib = {}) {
     if (!name || !okImg) continue;
     b.push({ name, img });
   }
-  return { music: m, burst: b };
+  const quiz = Array.isArray(lib.quiz) ? lib.quiz : [];
+  const z = [];
+  const seenQ = new Set();
+  for (const it of quiz.slice(0, 2000)) {
+    if (!it) continue;
+    const q = String(it.q || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 400);
+    const a = cleanLabel(it.a);
+    const w = (Array.isArray(it.w) ? it.w : []).map(cleanLabel).filter((x) => x && x !== a);
+    const ws = [...new Set(w)].slice(0, 3);
+    if (!q || !a || !ws.length || seenQ.has(q)) continue;
+    seenQ.add(q); z.push({ q, a, w: ws, topic: cleanLabel(it.topic).slice(0, 30) });
+  }
+  return { music: m, burst: b, quiz: z };
 }
 
 function publicPlayers(room) {
@@ -91,6 +104,7 @@ function leaderboard(room) {
 }
 function itemsOf(room, kind) {
   if (kind === 'burst') return room.library.burst;
+  if (kind === 'quiz') return room.library.quiz || [];
   return room.library.music.filter((t) => (kind === 'charm' ? t.cat === 'char' : t.cat !== 'char'));
 }
 const labelOf = (kind, item) => (kind === 'burst' ? item.name : item.title);
@@ -98,10 +112,11 @@ function distinctLabels(room, kind) {
   return [...new Set(itemsOf(room, kind).map((t) => labelOf(kind, t)))];
 }
 function kindsAvailable(room) {
-  return KINDS.filter((k) => itemsOf(room, k).length >= 1 && distinctLabels(room, k).length >= 2);
+  return KINDS.filter((k) => itemsOf(room, k).length >= 1 && (k === 'quiz' || distinctLabels(room, k).length >= 2));
 }
 function counts(room) {
-  return { music: itemsOf(room, 'music').length, charm: itemsOf(room, 'charm').length, burst: room.library.burst.length };
+  return { music: itemsOf(room, 'music').length, charm: itemsOf(room, 'charm').length, burst: room.library.burst.length, quiz: itemsOf(room, 'quiz').length,
+    q: { music: questionCount(room, 'music'), charm: questionCount(room, 'charm'), burst: questionCount(room, 'burst'), quiz: questionCount(room, 'quiz') } };
 }
 function modeKinds(room) {
   const av = kindsAvailable(room);
@@ -138,20 +153,36 @@ function startGame(room) {
   clearTimers(room);
   for (const p of room.players.values()) { p.score = 0; p.streak = 0; }
   room.roundNo = 0;
-  room.used = { music: new Set(), charm: new Set(), burst: new Set() };
+  // segments already played stay remembered across games in this room, so replays bring new clips
+  if (!room.used) room.used = { music: new Set(), charm: new Set(), burst: new Set(), quiz: new Set() };
+  room.gameUsed = { music: new Set(), charm: new Set(), burst: new Set(), quiz: new Set() };
   room.history = [];
   nextRound(room);
   return null;
 }
 
+// Each audio track is split into 3 segments (start / middle / end) = 3 different questions with the same answer.
+const SEGMENTS = [[0.06, 0.24], [0.38, 0.55], [0.66, 0.82]];
+function segCount(kind) { return isAudio(kind) ? SEGMENTS.length : 1; }
+function questionCount(room, kind) {
+  const failed = room.failed || new Set();
+  return itemsOf(room, kind).filter((_, i) => !failed.has(kind + i)).length * segCount(kind);
+}
 function pickItem(room, kind) {
   const list = itemsOf(room, kind);
-  let pool = list.map((_, i) => i).filter((i) => !room.used[kind].has(i) && !(room.failed && room.failed.has(kind + i)));
-  if (!pool.length) { room.used[kind].clear(); pool = list.map((_, i) => i).filter((i) => !(room.failed && room.failed.has(kind + i))); }
-  if (!pool.length) return null;
-  const idx = pool[rand(pool.length)];
-  room.used[kind].add(idx);
-  return idx;
+  const failed = room.failed || new Set();
+  const all = [];
+  list.forEach((_, i) => { if (!failed.has(kind + i)) for (let sg = 0; sg < segCount(kind); sg++) all.push({ idx: i, seg: sg }); });
+  if (!all.length) return null;
+  let pool = all.filter((q) => !room.used[kind].has(q.idx + ':' + q.seg));
+  if (!pool.length) { room.used[kind].clear(); pool = all; }
+  // avoid the same track twice in one game while fresh tracks remain
+  const fresh = pool.filter((q) => !room.gameUsed[kind].has(q.idx));
+  if (fresh.length) pool = fresh;
+  const q = pool[rand(pool.length)];
+  room.used[kind].add(q.idx + ':' + q.seg);
+  room.gameUsed[kind].add(q.idx);
+  return q;
 }
 
 function nextRound(room, { reroll = false } = {}) {
@@ -162,19 +193,21 @@ function nextRound(room, { reroll = false } = {}) {
   if (room.roundNo > room.settings.rounds) return endGame(room);
 
   let kind = kinds[rand(kinds.length)];
-  let idx = pickItem(room, kind);
-  if (idx === null) { kind = kinds.find((k) => k !== kind); idx = kind ? pickItem(room, kind) : null; }
-  if (idx === null) return endGame(room);
+  let pick = pickItem(room, kind);
+  if (pick === null) { kind = kinds.find((k) => k !== kind); pick = kind ? pickItem(room, kind) : null; }
+  if (pick === null) return endGame(room);
+  const { idx, seg } = pick;
+  const [s0, s1] = SEGMENTS[seg] || SEGMENTS[0];
 
   const item = itemsOf(room, kind)[idx];
-  const correct = labelOf(kind, item);
-  const others = shuffle(distinctLabels(room, kind).filter((l) => l !== correct)).slice(0, 3);
+  const correct = kind === 'quiz' ? item.a : labelOf(kind, item);
+  const others = kind === 'quiz' ? item.w : shuffle(distinctLabels(room, kind).filter((l) => l !== correct)).slice(0, 3);
   const options = shuffle([correct, ...others]);
-  const limitMs = (isAudio(kind) ? room.settings.musicTime : room.settings.burstTime) * 1000;
+  const limitMs = (isAudio(kind) ? room.settings.musicTime : kind === 'quiz' ? room.settings.quizTime : room.settings.burstTime) * 1000;
   const playAt = now() + PREP_MS[kind];
   room.round = {
     kind, idx, options, answerIndex: options.indexOf(correct), correct,
-    payload: isAudio(kind) ? { videoId: item.id, startFrac: 0.15 + Math.random() * 0.5 } : { img: item.img, zoomX: 0.25 + Math.random() * 0.5, zoomY: 0.25 + Math.random() * 0.5 },
+    payload: isAudio(kind) ? { videoId: item.id, startFrac: s0 + Math.random() * (s1 - s0), seg } : kind === 'quiz' ? { q: item.q, topic: item.topic } : { img: item.img, zoomX: 0.25 + Math.random() * 0.5, zoomY: 0.25 + Math.random() * 0.5 },
     playAt, endsAt: playAt + limitMs, limitMs, answers: new Map(), revealed: false,
   };
   room.state = 'play';
@@ -281,7 +314,7 @@ io.on('connection', (socket) => {
     const r = {
       code, hostId: pid, players: new Map(), settings: sanitizeSettings(data.settings),
       library: sanitizeLibrary(data.library), state: 'lobby', roundNo: 0, round: null, timers: [],
-      used: { music: new Set(), charm: new Set(), burst: new Set() }, history: [], failed: new Set(), createdAt: now(), emptySince: null,
+      used: { music: new Set(), charm: new Set(), burst: new Set(), quiz: new Set() }, history: [], failed: new Set(), createdAt: now(), emptySince: null,
     };
     rooms.set(code, r);
     const p = { id: pid, name, score: 0, streak: 0, connected: true, socketId: socket.id };
@@ -331,6 +364,7 @@ io.on('connection', (socket) => {
     if (!isHost()) return fail(cb, 'Chỉ chủ phòng mới đổi được thư viện.');
     if (room.state === 'play' || room.state === 'reveal') return fail(cb, 'Đợi hết ván rồi đổi thư viện nha.');
     room.library = sanitizeLibrary(lib); room.failed = new Set();
+    room.used = { music: new Set(), charm: new Set(), burst: new Set(), quiz: new Set() };
     broadcastState(room); cb && cb({ ok: true, counts: counts(room) });
   });
   socket.on('host:start', (cb) => {
