@@ -19,7 +19,10 @@ const failedLogins = new Map(); // ip -> { n, until }
 
 const PORT = process.env.PORT || 3000;
 const app = express();
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+// html/js/css always revalidate so a new deploy never mixes old and new files; images can cache
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, file) => { res.setHeader('Cache-Control', /\.(html|js|css|json)$/.test(file) ? 'no-cache' : 'public, max-age=86400'); },
+}));
 app.get('/healthz', (_req, res) => res.send('ok'));
 app.get('/config.json', (_req, res) => res.json({ needPassword: !!HOST_PASSWORD }));
 app.get('/qr.svg', async (req, res) => {
