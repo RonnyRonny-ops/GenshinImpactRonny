@@ -5,11 +5,23 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
+const crypto = require('crypto');
+// Password needed to CREATE a room (joining stays open). Set HOST_PASSWORD in Render → Environment; never commit it.
+const HOST_PASSWORD = process.env.HOST_PASSWORD || '';
+if (!HOST_PASSWORD) console.warn('HOST_PASSWORD is not set: anyone can create rooms.');
+function passwordOk(input) {
+  if (!HOST_PASSWORD) return true;
+  const a = crypto.createHash('sha256').update(String(input || '')).digest();
+  const b = crypto.createHash('sha256').update(HOST_PASSWORD).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+const failedLogins = new Map(); // ip -> { n, until }
 
 const PORT = process.env.PORT || 3000;
 const app = express();
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
 app.get('/healthz', (_req, res) => res.send('ok'));
+app.get('/config.json', (_req, res) => res.json({ needPassword: !!HOST_PASSWORD }));
 app.get('/qr.svg', async (req, res) => {
   const text = String(req.query.text || '').slice(0, 300);
   if (!/^https?:\/\//.test(text)) return res.status(400).end();
@@ -307,6 +319,15 @@ io.on('connection', (socket) => {
   }
 
   socket.on('room:create', (data = {}, cb) => {
+    const ip = String(socket.handshake.headers['x-forwarded-for'] || socket.handshake.address || '').split(',')[0].trim();
+    const lock = failedLogins.get(ip);
+    if (lock && lock.until > now()) return fail(cb, 'Sai mật khẩu nhiều lần, thử lại sau 5 phút nha.');
+    if (!passwordOk(data.password)) {
+      const n = (lock && lock.until <= now() ? 0 : (lock ? lock.n : 0)) + 1;
+      failedLogins.set(ip, { n, until: n >= 5 ? now() + 5 * 60 * 1000 : 0 });
+      return typeof cb === 'function' && cb({ ok: false, error: 'Sai mật khẩu tạo phòng.', code: 'bad_password' });
+    }
+    failedLogins.delete(ip);
     const name = cleanName(data.name);
     if (!name) return fail(cb, 'Nhập tên của bạn trước nha.');
     const pid = String(data.playerId || '').slice(0, 40) || Math.random().toString(36).slice(2);
@@ -366,6 +387,17 @@ io.on('connection', (socket) => {
     room.library = sanitizeLibrary(lib); room.failed = new Set();
     room.used = { music: new Set(), charm: new Set(), burst: new Set(), quiz: new Set() };
     broadcastState(room); cb && cb({ ok: true, counts: counts(room) });
+  });
+  // burst images arrive in small batches after the room exists (a single huge message can time out on slow uploads)
+  socket.on('host:burstAdd', (data = {}, cb) => {
+    if (!isHost()) return fail(cb, 'Chỉ chủ phòng mới đổi được thư viện.');
+    if (room.state === 'play' || room.state === 'reveal') return fail(cb, 'Đợi hết ván rồi đổi thư viện nha.');
+    const add = sanitizeLibrary({ burst: Array.isArray(data.items) ? data.items.slice(0, 40) : [] }).burst;
+    if (data.reset) { room.library.burst = []; room.used.burst = new Set(); }
+    room.library.burst.push(...add);
+    room.library.burst = room.library.burst.slice(0, 400);
+    if (data.done) broadcastState(room);
+    cb && cb({ ok: true, count: room.library.burst.length });
   });
   socket.on('host:start', (cb) => {
     if (!isHost()) return fail(cb, 'Chỉ chủ phòng mới bắt đầu được.');
