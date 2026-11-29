@@ -243,3 +243,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 .stage.kind-quiz .quiz-box{padding-right:150px;padding-left:40px}
 @media (max-width:640px){.stage.kind-quiz,.stage.kind-quiz .quiz-box{min-height:190px}.stage.kind-quiz .meme{width:104px}.stage.kind-quiz .quiz-box{padding:18px}}
 .pw-field{margin-bottom:4px}.pw-remember{margin:0 0 6px;font-size:.82rem}
+
+.home-loading:not(.hidden){position:fixed;inset:0;z-index:40;flex-direction:column;background:rgba(3,10,28,.78);backdrop-filter:blur(4px);margin:0}
+.home-loading img{width:150px;height:150px;border-radius:20px;background:#fff;animation:wobble 1.2s ease-in-out infinite}
+.home-loading p{font-size:1.2rem;text-align:center;padding:0 20px}

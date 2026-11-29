@@ -140,7 +140,7 @@
     btn.disabled = true; const label = btn.textContent; btn.textContent = 'Đang tạo phòng…';
     try {
       if (!socket.connected) $('#home-err').textContent = 'Đang kết nối máy chủ (web có thể đang khởi động, chờ khoảng 1 phút)…';
-      const slow = setTimeout(() => { $('#home-loading').classList.remove('hidden'); }, 3000);
+      const slow = setTimeout(() => { $('#home-loading').classList.remove('hidden'); }, 1500);
       const lib = await loadLibrary();
       const pw = $('#home-pw').value;
       const res = await ask('room:create', { password: pw, name, playerId, settings: store.get('gg.settings', {}), library: { music: lib.music, quiz: lib.quiz || [], burst: [] } }, 70000);
@@ -160,7 +160,8 @@
       }
       const c = lib.music.length + lib.burst.length + (lib.quiz || []).length;
       if (!c) toast('Thư viện đang trống, bấm "Sửa thư viện" để thêm nội dung nha.', 4200);
-    } finally { btn.disabled = false; btn.textContent = label; }
+    } catch (e) { $('#home-err').textContent = 'Có lỗi khi tạo phòng: ' + (e && e.message ? e.message : e); toast($('#home-err').textContent, 6000); }
+    finally { btn.disabled = false; btn.textContent = label; $('#home-loading').classList.add('hidden'); }
   });
   $('#btn-library-home').addEventListener('click', () => openLibrary());
   $('#home-pw').value = store.get('gg.pw', '') || '';
