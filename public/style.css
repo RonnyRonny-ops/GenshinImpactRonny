@@ -247,3 +247,4 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 .home-loading:not(.hidden){position:fixed;inset:0;z-index:40;flex-direction:column;background:rgba(3,10,28,.78);backdrop-filter:blur(4px);margin:0}
 .home-loading img{width:150px;height:150px;border-radius:20px;background:#fff;animation:wobble 1.2s ease-in-out infinite}
 .home-loading p{font-size:1.2rem;text-align:center;padding:0 20px}
+.net-status{margin:8px 0 0;font-size:.85rem;font-weight:800;text-align:center}.net-status.ok{color:var(--green)}.net-status.warn{color:var(--gold)}

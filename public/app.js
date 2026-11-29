@@ -33,7 +33,8 @@
   if (!playerId) { playerId = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now()); store.set('gg.pid', playerId); }
 
   // ---------- socket & clock ----------
-  const socket = io({ transports: ['websocket', 'polling'] });
+  // start with HTTP long-polling (works on every network) and upgrade to WebSocket when the network allows it
+  const socket = io({ transports: ['polling', 'websocket'], tryAllTransports: true, reconnectionDelayMax: 4000 });
   let clockOffset = 0; // serverTime - localTime
   async function syncClock() {
     let best = null;
@@ -73,11 +74,14 @@
 
   // ---------- connection ----------
   socket.on('connect', async () => {
-    $('#conn').classList.add('on');
+    $('#conn').classList.add('on'); setNet('Đã kết nối máy chủ ✓', 'ok');
     await syncClock();
     if (myCode) rejoin(myCode); // reconnect after a drop
   });
-  socket.on('disconnect', () => $('#conn').classList.remove('on'));
+  socket.on('disconnect', () => { $('#conn').classList.remove('on'); setNet('Mất kết nối, đang thử kết nối lại…', 'warn'); });
+  socket.on('connect_error', () => setNet('Chưa kết nối được máy chủ, đang thử lại… (web có thể đang khởi động)', 'warn'));
+  socket.io.on('reconnect_attempt', (n) => { if (n > 3) setNet(`Vẫn đang thử kết nối (lần ${n})… Nếu lâu quá, thử tắt VPN/đổi mạng nha.`, 'warn'); });
+  function setNet(msg, cls) { const n = document.getElementById('net-status'); if (!n) return; n.textContent = msg; n.className = 'net-status ' + (cls || ''); }
   socket.on('toast', (m) => toast(String(m)));
   socket.on('kicked', () => { myCode = null; store.set('gg.room', null); stopAll(); show('home'); toast('Bạn đã bị mời ra khỏi phòng.'); });
 
