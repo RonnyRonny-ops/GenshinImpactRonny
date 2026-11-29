@@ -28,9 +28,13 @@
   <!-- HOME -->
   <section id="view-home" class="view">
     <div class="hero">
-      <p class="kicker">GENSHIN IMPACT · CHƠI CÙNG STREAM</p>
-      <h1>Genshin <span>Guess</span></h1>
-      <p class="sub">Nghe nhạc đoán tên OST · Nhìn chiêu nộ đoán nhân vật</p>
+      <img class="hero-art" src="img/ronny-snow.jpg" alt="Ronny Harbinger chào bạn">
+      <div class="hero-text">
+        <p class="kicker">GENSHIN IMPACT · CHƠI CÙNG STREAM</p>
+        <h1>Genshin <span>Guess</span></h1>
+        <p class="sub">Đoán nhạc · Đoán chiêu nộ · Đố vui kiến thức</p>
+        <p class="hero-host">cùng <b>RonnyHarbinger</b></p>
+      </div>
     </div>
     <div class="card home-card">
       <label class="field"><span>Tên của bạn</span><input id="home-name" maxlength="18" placeholder="VD: Ronny" autocomplete="nickname"></label>
@@ -43,11 +47,14 @@
         <div class="pane">
           <h3>Tạo phòng</h3>
           <p class="muted small">Dành cho streamer. Chuẩn bị thư viện nhạc / chiêu nộ trước khi tạo phòng.</p>
+          <label class="field pw-field" id="pw-field"><span>Mật khẩu tạo phòng</span><input id="home-pw" type="password" autocomplete="current-password" placeholder="Chỉ chủ kênh mới có"></label>
+          <label class="check small pw-remember"><input id="home-pw-remember" type="checkbox" checked> Nhớ mật khẩu trên máy này</label>
           <button id="btn-create" class="btn gold">Tạo phòng mới</button>
           <button id="btn-library-home" class="btn ghost">Thư viện của tôi</button>
         </div>
       </div>
       <p id="home-err" class="err" role="alert"></p>
+      <div class="home-loading hidden" id="home-loading"><img src="img/meme-loading.png" alt=""><p>Đang đánh thức máy chủ, chờ xíu nha…</p></div>
     </div>
   </section>
 
@@ -68,7 +75,10 @@
         </div>
         <div class="players-head"><h3>Người chơi <span id="lobby-count" class="pill">0</span></h3></div>
         <ul id="lobby-players" class="players"></ul>
-        <p id="lobby-wait" class="muted center">Chờ chủ phòng bắt đầu…</p>
+        <div class="depart">
+          <img src="img/ronny-departure.jpg" alt="Ronny ở cổng khởi hành">
+          <div><p class="depart-title">SẮP CẤT CÁNH ✈</p><p class="muted small" id="lobby-wait">Chờ chủ phòng bắt đầu…</p><p class="muted small depart-host">Chờ đủ người rồi bấm Bắt đầu nha!</p></div>
+        </div>
       </div>
       <div class="card host-only" id="host-panel">
         <p class="kicker">CÀI ĐẶT (CHỦ PHÒNG)</p>
@@ -109,6 +119,7 @@
           <div class="yt-wrap" id="yt-wrap"><div id="yt-player"></div><div class="yt-cover" id="yt-cover">?</div></div>
           <div class="countdown hidden" id="countdown">3</div>
           <div class="reveal-label hidden" id="reveal-label"></div>
+          <div class="meme hidden" id="meme"><img id="meme-img" alt=""><p id="meme-cap"></p></div>
           <button class="btn gold hidden" id="btn-unmute">Bấm để bật âm thanh</button>
         </div>
         <p class="question" id="question">Bài nhạc này tên là gì?</p>
@@ -131,6 +142,7 @@
   <section id="view-end" class="view hidden">
     <div class="card end-card">
       <p class="kicker">KẾT QUẢ CHUNG CUỘC</p>
+      <div class="end-me hidden" id="end-me"><img id="end-me-img" alt=""><p id="end-me-cap"></p></div>
       <div class="podium" id="podium"></div>
       <ol id="final-board" class="board"></ol>
       <div class="host-only end-actions"><button class="btn gold" id="btn-again">Chơi lại</button><button class="btn ghost" id="btn-end-lobby">Về phòng chờ</button></div>

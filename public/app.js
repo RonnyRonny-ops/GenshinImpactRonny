@@ -12,6 +12,22 @@
   const KIND_LABEL = { music: 'ĐOÁN TÊN NHẠC', charm: 'NGHE NHẠC ĐOÁN NHÂN VẬT', burst: 'ĐOÁN CHIÊU NỘ', quiz: 'ĐỐ VUI KIẾN THỨC' };
   const KIND_Q = { music: 'Bài nhạc này tên là gì?', charm: 'Đây là nhạc nền của nhân vật nào?', burst: 'Đây là chiêu nộ của nhân vật nào?', quiz: 'Chọn đáp án đúng' };
 
+  // ---------- memes ----------
+  const MEME = {
+    right: ['img/meme-thumbsup.png', 'img/meme-chiikawa.gif'], fast: 'img/meme-gojo-showoff.png',
+    wrong: ['img/meme-cry.png', 'img/meme-gojo-bum.gif'], none: 'img/meme-chill.png', loading: 'img/meme-loading.png',
+    p1: 'img/meme-ring.png', p2: 'img/meme-tulip-cat.png', p3: 'img/meme-pat.png',
+  };
+  const pick = (x) => (Array.isArray(x) ? x[Math.floor(Math.random() * x.length)] : x);
+  Object.values(MEME).flat().forEach((src) => { const i = new Image(); i.src = src; });
+  let memeTimer = 0;
+  function showMeme(src, cap, cls = '') {
+    const m = document.getElementById('meme'); if (!m) return;
+    document.getElementById('meme-img').src = src; document.getElementById('meme-cap').textContent = cap;
+    m.className = 'meme ' + cls; void m.offsetWidth; m.classList.add('pop');
+  }
+  function hideMeme() { clearTimeout(memeTimer); const m = document.getElementById('meme'); if (m) m.className = 'meme hidden'; }
+
   // ---------- identity ----------
   let playerId = store.get('gg.pid', null);
   if (!playerId) { playerId = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now()); store.set('gg.pid', playerId); }
@@ -103,19 +119,51 @@
     });
   });
   $('#home-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btn-join').click(); });
+  // send emits with an ack and a timeout so a dropped connection shows an error instead of doing nothing
+  const ask = (ev, data, ms = 20000) => new Promise((res) => socket.timeout(ms).emit(ev, data, (err, v) => res(err ? { ok: false, error: 'timeout' } : v)));
+  async function uploadBurst(items) {
+    const B = 8;
+    for (let i = 0; i < items.length || i === 0; i += B) {
+      const r = await ask('host:burstAdd', { items: items.slice(i, i + B), reset: i === 0, done: i + B >= items.length }, 30000);
+      if (!r || !r.ok) return r || { ok: false };
+      if (items.length > B) toast(`Đang tải ảnh chiêu nộ lên phòng… ${Math.min(i + B, items.length)}/${items.length}`, 4000);
+      if (!items.length) break;
+    }
+    return { ok: true };
+  }
   $('#btn-create').addEventListener('click', async () => {
+    const btn = $('#btn-create');
+    if (btn.disabled) return;
     $('#home-err').textContent = '';
     const name = needName(); if (!name) return;
     unlockAudio();
-    const lib = await loadLibrary();
-    socket.emit('room:create', { name, playerId, settings: store.get('gg.settings', {}), library: lib }, (res) => {
-      if (!res || !res.ok) { $('#home-err').textContent = res ? res.error : 'Không kết nối được máy chủ.'; return; }
+    btn.disabled = true; const label = btn.textContent; btn.textContent = 'Đang tạo phòng…';
+    try {
+      if (!socket.connected) $('#home-err').textContent = 'Đang kết nối máy chủ (web có thể đang khởi động, chờ khoảng 1 phút)…';
+      const slow = setTimeout(() => { $('#home-loading').classList.remove('hidden'); }, 3000);
+      const lib = await loadLibrary();
+      const pw = $('#home-pw').value;
+      const res = await ask('room:create', { password: pw, name, playerId, settings: store.get('gg.settings', {}), library: { music: lib.music, quiz: lib.quiz || [], burst: [] } }, 70000);
+      clearTimeout(slow); $('#home-loading').classList.add('hidden');
+      if (res && res.code === 'bad_password') { $('#home-err').textContent = 'Sai mật khẩu tạo phòng.'; $('#home-pw').focus(); return; }
+      if (res && res.ok) store.set('gg.pw', $('#home-pw-remember').checked ? pw : '');
+      if (!res || !res.ok) {
+        $('#home-err').textContent = res && res.error && res.error !== 'timeout' ? res.error : 'Máy chủ chưa phản hồi. Web có thể đang khởi động, bạn chờ khoảng 1 phút rồi bấm lại nha.';
+        return;
+      }
+      $('#home-err').textContent = '';
       isHost = true; enterRoom({ ...res, isHost: true });
-      const c = lib.music.length + lib.burst.length;
-      if (!c) toast('Thư viện đang trống, bấm "Sửa thư viện" để thêm nhạc / chiêu nộ nha.', 4200);
-    });
+      if (lib.burst.length) {
+        const up = await uploadBurst(lib.burst);
+        toast(up.ok ? `Đã tải xong ${lib.burst.length} ảnh chiêu nộ` : 'Tải ảnh chiêu nộ bị gián đoạn, bấm Sửa thư viện → Xong để thử lại.', 4200);
+      }
+      const c = lib.music.length + lib.burst.length + (lib.quiz || []).length;
+      if (!c) toast('Thư viện đang trống, bấm "Sửa thư viện" để thêm nội dung nha.', 4200);
+    } finally { btn.disabled = false; btn.textContent = label; }
   });
   $('#btn-library-home').addEventListener('click', () => openLibrary());
+  $('#home-pw').value = store.get('gg.pw', '') || '';
+  fetch('/config.json').then((r) => r.json()).then((c) => { if (!c.needPassword) { $('#pw-field').classList.add('hidden'); document.querySelector('.pw-remember').classList.add('hidden'); } }).catch(() => {});
 
   // ---------- lobby ----------
   socket.on('room:state', (st) => {
@@ -149,6 +197,7 @@
       ul.append(li);
     }
     $('#lobby-wait').classList.toggle('hidden', isHost);
+    document.querySelector('.depart-host').classList.toggle('hidden', !isHost);
   }
 
   function renderSettings(st) {
@@ -267,6 +316,7 @@
     clockOffset = clockOffset || (r.serverNow - Date.now());
     current = { ...r, revealed: false };
     myChoice = r.answered ? -1 : null;
+    hideMeme();
     show('game');
     $('#round-label').textContent = `Vòng ${r.no}/${r.total}`;
     $('#round-kind').textContent = KIND_LABEL[r.kind];
@@ -287,6 +337,8 @@
     if (isAudio(r.kind)) {
       stopMedia(); prepareMusic(r.payload);
       if (ytApiFailed) $('#game-status').textContent = 'Trình duyệt chặn YouTube nên không phát được nhạc.';
+    } else if (r.kind !== 'burst') {
+      stopMedia();
     } else {
       stopMedia();
       const img = $('#burst-img');
@@ -384,6 +436,18 @@
     const right = r.results.filter((x) => x.correct).length;
     msg += ` · ${right}/${r.results.length} người đúng`;
     $('#game-status').textContent = msg;
+    if (mine) {
+      const streakNow = (r.leaderboard.find((x) => x.id === playerId) || {}).streak || 0;
+      if (mine.correct && firstRight && firstRight.id === playerId) showMeme(MEME.fast, 'Nhanh nhất phòng!', 'good');
+      else if (mine.correct && streakNow >= 3) showMeme(MEME.fast, `Đúng ${streakNow} câu liền!`, 'good');
+      else if (mine.correct) showMeme(pick(MEME.right), 'Chính xác!', 'good');
+      else if (mine.choice === null) showMeme(MEME.none, 'Ơ… quên trả lời à?', 'meh');
+      else showMeme(pick(MEME.wrong), 'Sai mất rồi…', 'bad');
+    }
+    clearTimeout(memeTimer);
+    memeTimer = setTimeout(() => {
+      if (current && current.revealed && !r.last) showMeme(MEME.loading, r.nextAt ? 'Đang tải câu tiếp theo…' : 'Chờ chủ phòng bấm Tiếp…', 'loading');
+    }, 3500);
     const gains = new Map(r.results.filter((x) => x.points > 0).map((x) => [x.id, x.points]));
     renderBoard(r.leaderboard, gains);
     if (r.nextAt) {
@@ -401,10 +465,22 @@
     top.forEach((p, i) => {
       const rank = [2, 1, 3][i];
       const d = el('div', 'pod p' + rank);
-      if (p) { d.append(el('div', 'rank', String(rank)), el('div', 'nm', p.name), el('div', 'sc', p.score + ' điểm')); }
+      if (p) {
+        const im = el('img', 'pod-meme'); im.src = MEME['p' + rank]; im.alt = '';
+        d.append(im, el('div', 'rank', String(rank)), el('div', 'nm', p.name), el('div', 'sc', p.score + ' điểm'));
+      }
       else d.style.visibility = 'hidden';
       pod.append(d);
     });
+    hideMeme();
+    const myRank = leaderboard.findIndex((p) => p.id === playerId) + 1;
+    const me = leaderboard[myRank - 1];
+    const endMe = $('#end-me');
+    if (me) {
+      const caps = { 1: ['p1', 'Vô địch! Cưới luôn không?'], 2: ['p2', 'Hạng 2! Tặng bạn bó hoa nè'], 3: ['p3', 'Hạng 3! Giỏi lắm, xoa đầu nè'] };
+      const [k, cap] = caps[myRank] || (me.score > 0 ? ['right', `Hạng ${myRank} · Cảm ơn đã chơi!`] : ['wrong', 'Lần sau sẽ đúng mà…']);
+      $('#end-me-img').src = pick(MEME[k]); $('#end-me-cap').textContent = cap; endMe.classList.remove('hidden');
+    } else endMe.classList.add('hidden');
     const ol = $('#final-board'); ol.textContent = '';
     leaderboard.forEach((p) => { const li = el('li', p.id === playerId ? 'me' : ''); li.append(el('span', 'nm', p.name), el('span', 'sc', p.score)); ol.append(li); });
   });
@@ -458,10 +534,10 @@
     $('#library').classList.add('hidden');
     clearTimeout(saveTimer); await idbSet('library', library);
     if (isHost && myCode) {
-      socket.emit('host:library', library, (res) => {
-        if (res && res.ok) toast(`Đã cập nhật thư viện phòng: ${res.counts.music} OST · ${res.counts.charm} nhạc nhân vật · ${res.counts.burst} ảnh`);
-        else if (res) toast(res.error);
-      });
+      const res = await ask('host:library', { music: library.music, quiz: library.quiz || [], burst: [] }, 30000);
+      if (!res || !res.ok) { toast(res && res.error !== 'timeout' ? res.error : 'Không cập nhật được thư viện, thử lại nha.'); return; }
+      const up = await uploadBurst(library.burst);
+      toast(up.ok ? 'Đã cập nhật thư viện cho phòng' : 'Tải ảnh chiêu nộ bị gián đoạn, thử lại nha.');
     }
   }
   $('#lib-close').addEventListener('click', closeLibrary);
