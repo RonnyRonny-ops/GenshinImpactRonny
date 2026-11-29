@@ -9,8 +9,8 @@
   };
 
   const isAudio = (k) => k === 'music' || k === 'charm';
-  const KIND_LABEL = { music: 'ĐOÁN TÊN NHẠC', charm: 'NGHE NHẠC ĐOÁN NHÂN VẬT', burst: 'ĐOÁN CHIÊU NỘ' };
-  const KIND_Q = { music: 'Bài nhạc này tên là gì?', charm: 'Đây là nhạc nền của nhân vật nào?', burst: 'Đây là chiêu nộ của nhân vật nào?' };
+  const KIND_LABEL = { music: 'ĐOÁN TÊN NHẠC', charm: 'NGHE NHẠC ĐOÁN NHÂN VẬT', burst: 'ĐOÁN CHIÊU NỘ', quiz: 'ĐỐ VUI KIẾN THỨC' };
+  const KIND_Q = { music: 'Bài nhạc này tên là gì?', charm: 'Đây là nhạc nền của nhân vật nào?', burst: 'Đây là chiêu nộ của nhân vật nào?', quiz: 'Chọn đáp án đúng' };
 
   // ---------- identity ----------
   let playerId = store.get('gg.pid', null);
@@ -156,19 +156,21 @@
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#host-panel')) { /* don't clobber while typing */ }
     else {
       $('#set-mode').value = s.mode; $('#set-rounds').value = s.rounds; $('#set-music').value = s.musicTime;
-      $('#set-burst').value = s.burstTime; $('#set-max').value = s.maxPlayers; $('#set-auto').checked = s.autoNext;
+      $('#set-burst').value = s.burstTime; $('#set-quiz').value = s.quizTime || 15; $('#set-max').value = s.maxPlayers; $('#set-auto').checked = s.autoNext;
     }
-    $('#lib-counts').textContent = `Thư viện: ${st.counts.music} bài OST · ${st.counts.charm} nhạc nhân vật · ${st.counts.burst} ảnh chiêu nộ`;
+    const q = st.counts.q || {};
+    $('#lib-counts').textContent = `Thư viện: ${st.counts.music} bài OST (${q.music ?? 0} câu) · ${st.counts.charm} nhạc nhân vật (${q.charm ?? 0} câu) · ${st.counts.burst} ảnh chiêu nộ · ${st.counts.quiz || 0} câu đố`;
+    $('#lib-counts').title = 'Mỗi bài nhạc được chia thành 3 đoạn: đầu, giữa, cuối = 3 câu hỏi khác nhau';
     $('#btn-start').disabled = !st.playable;
     $('#lobby-err').textContent = st.playable ? '' : 'Chế độ này chưa có đủ nội dung (cần ít nhất 2 đáp án khác nhau).';
   }
 
   function sendSettings() {
-    const s = { mode: $('#set-mode').value, rounds: $('#set-rounds').value, musicTime: $('#set-music').value, burstTime: $('#set-burst').value, maxPlayers: $('#set-max').value, autoNext: $('#set-auto').checked };
+    const s = { mode: $('#set-mode').value, rounds: $('#set-rounds').value, musicTime: $('#set-music').value, burstTime: $('#set-burst').value, quizTime: $('#set-quiz').value, maxPlayers: $('#set-max').value, autoNext: $('#set-auto').checked };
     store.set('gg.settings', s);
     socket.emit('host:settings', s);
   }
-  for (const id of ['#set-mode', '#set-rounds', '#set-music', '#set-burst', '#set-max', '#set-auto']) $(id).addEventListener('change', sendSettings);
+  for (const id of ['#set-mode', '#set-rounds', '#set-music', '#set-burst', '#set-quiz', '#set-max', '#set-auto']) $(id).addEventListener('change', sendSettings);
   $('#btn-start').addEventListener('click', () => { unlockAudio(); socket.emit('host:start', (res) => { if (res && !res.ok) $('#lobby-err').textContent = res.error; }); });
   $('#btn-copy-link').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(joinUrl(myCode)); toast('Đã copy link mời!'); } catch { toast(joinUrl(myCode), 5000); }
@@ -180,9 +182,12 @@
   $('#btn-end-lobby').addEventListener('click', () => socket.emit('host:lobby'));
 
   function renderQR(code) {
-    const box = $('#side-qr'); box.textContent = '';
-    const img = el('img'); img.alt = 'Mã QR vào phòng ' + code; img.src = '/qr.svg?text=' + encodeURIComponent(joinUrl(code));
-    box.append(img);
+    for (const id of ['#side-qr', '#lobby-qr']) {
+      const box = $(id); box.textContent = '';
+      const img = el('img'); img.alt = 'Mã QR vào phòng ' + code; img.src = '/qr.svg?text=' + encodeURIComponent(joinUrl(code));
+      box.append(img);
+    }
+    $('#lobby-url').textContent = location.host + '/?room=' + code;
   }
 
   function renderBoard(list, gains) {
@@ -223,7 +228,8 @@
     if (e.data === YT.PlayerState.PLAYING && !media.ready) {
       // first frames: find duration, jump to the clip start and wait for the synced start
       const d = yt.getDuration() || 0;
-      media.startSec = d > 20 ? Math.floor(d * media.startFrac) : 0;
+      const clip = current ? (current.endsAt - current.playAt) / 1000 + 4 : 20;
+      media.startSec = d > 20 ? Math.max(0, Math.min(Math.floor(d * media.startFrac), Math.floor(d - clip))) : 0;
       media.ready = true;
       if (!media.want) { yt.pauseVideo(); yt.seekTo(media.startSec, true); }
       else startMediaNow();
@@ -275,6 +281,9 @@
     $('#music-viz').classList.toggle('hidden', !isAudio(r.kind));
     $('#music-viz').classList.remove('on');
     $('#burst-box').classList.toggle('hidden', r.kind !== 'burst');
+    $('#quiz-box').classList.toggle('hidden', r.kind !== 'quiz');
+    stage.classList.toggle('kind-quiz', r.kind === 'quiz');
+    if (r.kind === 'quiz') { $('#quiz-q').textContent = r.payload.q; $('#quiz-q').classList.toggle('long', r.payload.q.length > 150); $('#quiz-topic').textContent = (r.payload.topic || 'Kiến thức Genshin').toUpperCase(); }
     if (isAudio(r.kind)) {
       stopMedia(); prepareMusic(r.payload);
       if (ytApiFailed) $('#game-status').textContent = 'Trình duyệt chặn YouTube nên không phát được nhạc.';
@@ -416,10 +425,10 @@
   async function idbGet(k) { try { const db = await idb(); return await new Promise((res) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
   async function idbSet(k, v) { try { const db = await idb(); await new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); return true; } catch { return false; } }
 
-  let library = { music: [], burst: [] };
+  let library = { music: [], burst: [], quiz: [] };
   async function loadLibrary() {
     const v = await idbGet('library');
-    if (v && Array.isArray(v.music) && Array.isArray(v.burst)) library = v;
+    if (v && Array.isArray(v.music) && Array.isArray(v.burst)) { library = v; if (!Array.isArray(library.quiz)) library.quiz = []; }
     return library;
   }
   let saveTimer = 0;
@@ -436,12 +445,13 @@
     const nc = library.music.filter((t) => t.cat === 'char').length;
     $('#music-split').textContent = `${library.music.length - nc} OST · ${nc} nhạc nhân vật`;
     $('#tab-burst-count').textContent = library.burst.length;
+    $('#tab-quiz-count').textContent = library.quiz.length;
   }
 
   async function openLibrary() {
     await loadLibrary();
     $('#library').classList.remove('hidden');
-    renderMusicList(); renderBurstGrid(); updateCounts();
+    renderMusicList(); renderBurstGrid(); renderQuizList(); updateCounts();
     $('#lib-sync').textContent = '';
   }
   async function closeLibrary() {
@@ -463,8 +473,25 @@
   }));
 
   // ----- music -----
+  // exact character name from a title using the name list (earliest mention wins, longer alias on ties)
+  function matchChar(title) {
+    const s = String(title || '').toLowerCase();
+    let best = null;
+    for (const [name, aliases] of (window.GENSHIN_NAMES || [])) {
+      for (const al of aliases) {
+        const esc = al.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const m = new RegExp('(^|[^\\p{L}\\p{N}])' + esc + '(?=$|[^\\p{L}\\p{N}])', 'u').exec(s);
+        if (!m) continue;
+        const pos = m.index + m[1].length;
+        if (!best || pos < best.pos || (pos === best.pos && al.length > best.len)) best = { name, pos, len: al.length };
+      }
+    }
+    return best ? best.name : null;
+  }
   // best guess at the character name from a theme / demo video title
   function charName(t) {
+    const exact = matchChar(t);
+    if (exact) return exact;
     const s = String(t || '');
     const pats = [
       /character\s*(?:demo|teaser|trailer)\s*[-–—:|]\s*["“”']?\s*([^"“”':|\-–—(]+?)\s*(?:[:"“”'|\-–—(]|$)/i,
@@ -544,6 +571,16 @@
     saveLibrary(); renderMusicList();
   });
   $('#music-filter').addEventListener('input', renderMusicList);
+  $('#music-tochar').addEventListener('click', () => {
+    const f = $('#music-filter').value.trim().toLowerCase(); const view = $('#music-view').value;
+    let n = 0;
+    library.music.forEach((t) => {
+      if ((view === 'all' || (t.cat || 'ost') === view) && (!f || t.title.toLowerCase().includes(f))) { t.cat = 'char'; t.title = charName(t.orig || t.title); n++; }
+    });
+    saveLibrary(); renderMusicList();
+    const unk = library.music.filter((t) => t.cat === 'char' && !matchChar(t.title)).length;
+    $('#music-msg').textContent = `Đã chuyển ${n} bài sang Nhạc nhân vật` + (unk ? ` · ${unk} bài chưa nhận ra tên (ô viền cam), sửa tay nha` : '');
+  });
   $('#music-view').addEventListener('change', renderMusicList);
   $('#music-clean').addEventListener('click', () => { library.music.forEach((t) => { t.title = t.cat === 'char' ? charName(t.orig || t.title) : cleanTitle(t.orig || t.title); }); saveLibrary(); renderMusicList(); });
   $('#music-clear').addEventListener('click', () => { if (library.music.length && confirmInline('#music-clear', 'Bấm lần nữa để xoá hết')) { library.music = []; saveLibrary(); renderMusicList(); } });
@@ -564,6 +601,7 @@
       const im = el('img'); im.loading = 'lazy'; im.alt = ''; im.src = `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`;
       const inp = el('input'); inp.value = t.title; inp.maxLength = 80; inp.setAttribute('aria-label', 'Đáp án');
       inp.title = t.orig || '';
+      if (t.cat === 'char' && !matchChar(t.title)) { inp.classList.add('warn'); inp.title = 'Chưa nhận ra tên nhân vật, bạn sửa tay nha · ' + (t.orig || ''); }
       inp.addEventListener('change', () => { t.title = inp.value.trim() || t.title; saveLibrary(); });
       const sel = el('select', 'cat-sel'); sel.setAttribute('aria-label', 'Loại nhạc');
       [['ost', 'OST'], ['char', 'Nhân vật']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; sel.append(o); });
@@ -632,6 +670,35 @@
     updateCounts();
   }
 
+  // ----- quiz -----
+  function renderQuizList() {
+    const ul = $('#qz-list'); ul.textContent = '';
+    const f = $('#qz-filter').value.trim().toLowerCase();
+    const list = library.quiz.filter((x) => !f || x.q.toLowerCase().includes(f) || x.a.toLowerCase().includes(f));
+    for (const x of list.slice(0, 300)) {
+      const li = el('li', 'qz-item');
+      const box = el('div', 'qz-text');
+      box.append(el('div', 'qz-q', x.q), el('div', 'qz-a', '✓ ' + x.a + '   ✗ ' + x.w.join(' · ')));
+      const del = el('button', 'del', '✕'); del.setAttribute('aria-label', 'Xoá câu hỏi');
+      del.addEventListener('click', () => { library.quiz = library.quiz.filter((y) => y !== x); saveLibrary(); li.remove(); updateCounts(); });
+      li.append(box, del); ul.append(li);
+    }
+    if (!list.length) ul.append(el('li', 'muted small', library.quiz.length ? 'Không có câu nào khớp.' : 'Chưa có câu đố nào. Nhập gói câu hỏi ở tab Sao lưu nha.'));
+    updateCounts();
+  }
+  $('#qz-filter').addEventListener('input', renderQuizList);
+  $('#qz-add').addEventListener('click', () => {
+    const q = $('#qz-q').value.trim(), a = $('#qz-a').value.trim();
+    const w = ['#qz-w1', '#qz-w2', '#qz-w3'].map((id) => $(id).value.trim()).filter((x) => x && x !== a);
+    if (!q || !a || !w.length) { $('#qz-msg').textContent = 'Cần câu hỏi, đáp án đúng và ít nhất 1 đáp án sai.'; return; }
+    library.quiz.unshift({ q, a, w, topic: 'Tự soạn' });
+    ['#qz-q', '#qz-a', '#qz-w1', '#qz-w2', '#qz-w3'].forEach((id) => { $(id).value = ''; });
+    $('#qz-msg').textContent = 'Đã thêm câu hỏi.'; saveLibrary(); renderQuizList();
+  });
+  $('#qz-clear').addEventListener('click', () => {
+    if (library.quiz.length && confirmInline('#qz-clear', 'Bấm lần nữa để xoá hết')) { library.quiz = []; saveLibrary(); renderQuizList(); }
+  });
+
   // ----- backup -----
   $('#lib-export').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify({ app: 'ronny-genshin-guess', v: 1, library })], { type: 'application/json' });
@@ -649,8 +716,11 @@
       const have = new Set(library.music.map((t) => (t.cat === 'char' ? 'char' : 'ost') + t.id));
       m.forEach((t) => { const cat = t.cat === 'char' ? 'char' : 'ost'; if (!have.has(cat + t.id)) library.music.push({ id: t.id, title: String(t.title).slice(0, 80), orig: t.orig, cat }); });
       b.forEach((t) => library.burst.push({ name: String(t.name).slice(0, 60), img: t.img }));
-      saveLibrary(); renderMusicList(); renderBurstGrid();
-      $('#backup-msg').textContent = `Đã nhập ${m.length} bài nhạc · ${b.length} ảnh.`;
+      const zq = Array.isArray(lib.quiz) ? lib.quiz.filter((x) => x && x.q && x.a && Array.isArray(x.w) && x.w.length) : [];
+      const haveQ = new Set(library.quiz.map((x) => x.q));
+      let nq = 0; zq.forEach((x) => { if (!haveQ.has(x.q)) { library.quiz.push({ q: String(x.q).slice(0, 400), a: String(x.a).slice(0, 80), w: x.w.slice(0, 3).map((y) => String(y).slice(0, 80)), topic: String(x.topic || '').slice(0, 30) }); nq++; } });
+      saveLibrary(); renderMusicList(); renderBurstGrid(); renderQuizList();
+      $('#backup-msg').textContent = `Đã nhập ${m.length} bài nhạc · ${b.length} ảnh · ${nq} câu đố.`;
     } catch { $('#backup-msg').textContent = 'File không đúng định dạng.'; }
     e.target.value = '';
   });

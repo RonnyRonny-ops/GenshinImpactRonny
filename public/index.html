@@ -56,9 +56,15 @@
     <div class="lobby-grid">
       <div class="card">
         <p class="kicker">PHÒNG CHỜ</p>
-        <div class="room-code-row">
-          <div><span class="muted small">Mã phòng</span><div class="room-code" id="lobby-code">------</div></div>
-          <button class="btn ghost small" id="btn-copy-link">Copy link mời</button>
+        <div class="join-box">
+          <div class="qr big" id="lobby-qr"></div>
+          <div class="join-info">
+            <p class="join-call">QUÉT MÃ ĐỂ VÀO CHƠI</p>
+            <span class="muted small">hoặc vào link và nhập mã phòng</span>
+            <div class="room-code" id="lobby-code">------</div>
+            <div class="join-url" id="lobby-url"></div>
+            <button class="btn ghost small" id="btn-copy-link">Copy link mời</button>
+          </div>
         </div>
         <div class="players-head"><h3>Người chơi <span id="lobby-count" class="pill">0</span></h3></div>
         <ul id="lobby-players" class="players"></ul>
@@ -67,14 +73,15 @@
       <div class="card host-only" id="host-panel">
         <p class="kicker">CÀI ĐẶT (CHỦ PHÒNG)</p>
         <label class="field"><span>Chế độ</span>
-          <select id="set-mode"><option value="music">Đoán nhạc OST</option><option value="charm">Nghe nhạc đoán nhân vật</option><option value="burst">Đoán chiêu nộ</option><option value="mixed">Trộn cả hai</option></select>
+          <select id="set-mode"><option value="music">Đoán nhạc OST</option><option value="charm">Nghe nhạc đoán nhân vật</option><option value="burst">Đoán chiêu nộ</option><option value="quiz">Đố vui kiến thức</option><option value="mixed">Trộn tất cả</option></select>
         </label>
         <div class="row3">
-          <label class="field"><span>Số vòng</span><input id="set-rounds" type="number" min="3" max="30" value="10"></label>
+          <label class="field"><span>Số vòng</span><input id="set-rounds" type="number" min="3" max="50" value="10"></label>
           <label class="field"><span>Giây / nhạc</span><input id="set-music" type="number" min="8" max="30" value="15"></label>
           <label class="field"><span>Giây / chiêu nộ</span><input id="set-burst" type="number" min="6" max="30" value="12"></label>
         </div>
-        <div class="row2">
+        <div class="row3">
+          <label class="field"><span>Giây / câu đố</span><input id="set-quiz" type="number" min="8" max="40" value="15"></label>
           <label class="field"><span>Tối đa người chơi</span><input id="set-max" type="number" min="2" max="100" value="50"></label>
           <label class="check"><input id="set-auto" type="checkbox" checked> Tự sang vòng tiếp</label>
         </div>
@@ -97,6 +104,7 @@
         <div class="timebar"><div id="timebar-fill"></div></div>
         <div class="stage" id="stage">
           <div class="music-viz" id="music-viz" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="quiz-box hidden" id="quiz-box"><p class="quiz-topic" id="quiz-topic"></p><p class="quiz-q" id="quiz-q"></p></div>
           <div class="burst-box hidden" id="burst-box"><img id="burst-img" alt="Ảnh chiêu nộ cần đoán"></div>
           <div class="yt-wrap" id="yt-wrap"><div id="yt-player"></div><div class="yt-cover" id="yt-cover">?</div></div>
           <div class="countdown hidden" id="countdown">3</div>
@@ -141,6 +149,7 @@
     <div class="tabs" role="tablist">
       <button class="tab active" data-tab="music" role="tab">Nhạc <span class="pill" id="tab-music-count">0</span></button>
       <button class="tab" data-tab="burst" role="tab">Chiêu nộ <span class="pill" id="tab-burst-count">0</span></button>
+      <button class="tab" data-tab="quiz" role="tab">Đố vui <span class="pill" id="tab-quiz-count">0</span></button>
       <button class="tab" data-tab="backup" role="tab">Sao lưu</button>
     </div>
 
@@ -150,7 +159,7 @@
       <label class="field"><span>Loại nhạc khi thêm</span><select id="music-cat"><option value="ost">Nhạc OST (đoán tên bài)</option><option value="char">Nhạc nhân vật (đoán nhân vật)</option></select></label>
       <textarea id="music-input" rows="3" placeholder="https://www.youtube.com/playlist?list=...&#10;https://youtu.be/..."></textarea>
       <div class="row-actions"><button class="btn primary small" id="music-import">Thêm vào thư viện</button><span id="music-msg" class="muted small"></span></div>
-      <div class="row-actions"><select id="music-view" class="view-sel" aria-label="Lọc theo loại"><option value="all">Tất cả</option><option value="ost">OST</option><option value="char">Nhân vật</option></select><span id="music-split" class="muted small"></span><input id="music-filter" placeholder="Tìm…" class="grow"><button class="btn ghost small" id="music-clean">Làm gọn tên</button><button class="btn ghost small danger" id="music-clear">Xoá hết</button></div>
+      <div class="row-actions"><select id="music-view" class="view-sel" aria-label="Lọc theo loại"><option value="all">Tất cả</option><option value="ost">OST</option><option value="char">Nhân vật</option></select><span id="music-split" class="muted small"></span><input id="music-filter" placeholder="Tìm…" class="grow"><button class="btn ghost small" id="music-clean">Làm gọn tên</button><button class="btn ghost small" id="music-tochar" title="Chuyển các bài đang hiện sang loại Nhạc nhân vật và chỉ giữ tên nhân vật">Chỉ lấy tên nhân vật</button><button class="btn ghost small danger" id="music-clear">Xoá hết</button></div>
       <ul id="music-list" class="lib-list"></ul>
     </div>
 
@@ -168,6 +177,20 @@
       <div id="burst-grid" class="burst-grid"></div>
     </div>
 
+    <div class="tab-body hidden" data-body="quiz">
+      <p class="muted small">Câu hỏi trắc nghiệm về cốt truyện và bộ kỹ năng nhân vật. Nhập gói câu hỏi có sẵn ở tab <b>Sao lưu</b>, hoặc tự thêm câu mới bên dưới.</p>
+      <div class="quiz-add">
+        <label class="field wide"><span>Câu hỏi</span><input id="qz-q" maxlength="400" placeholder="VD: Ai là Quyền Đoàn Trưởng Đội Kỵ Sĩ Tây Phong?"></label>
+        <label class="field"><span>Đáp án đúng</span><input id="qz-a" maxlength="80"></label>
+        <label class="field"><span>Sai 1</span><input id="qz-w1" maxlength="80"></label>
+        <label class="field"><span>Sai 2</span><input id="qz-w2" maxlength="80"></label>
+        <label class="field"><span>Sai 3</span><input id="qz-w3" maxlength="80"></label>
+      </div>
+      <div class="row-actions"><button class="btn primary small" id="qz-add">Thêm câu hỏi</button><span id="qz-msg" class="muted small"></span></div>
+      <div class="row-actions"><input id="qz-filter" placeholder="Tìm câu hỏi…" class="grow"><button class="btn ghost small danger" id="qz-clear">Xoá hết câu đố</button></div>
+      <ul id="qz-list" class="lib-list quiz-list"></ul>
+    </div>
+
     <div class="tab-body hidden" data-body="backup">
       <p class="muted small">Xuất thư viện ra file để lưu dự phòng, chuyển sang máy khác, hoặc gửi cho bạn bè dùng chung.</p>
       <div class="row-actions"><button class="btn primary small" id="lib-export">Xuất file thư viện</button>
@@ -183,6 +206,7 @@
 <div id="yt-probe" class="probe" aria-hidden="true"><div id="yt-probe-player"></div></div>
 
 <script src="/socket.io/socket.io.js"></script>
+<script src="names.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
