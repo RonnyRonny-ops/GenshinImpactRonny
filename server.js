@@ -7,11 +7,11 @@ const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const crypto = require('crypto');
 // Password needed to CREATE a room (joining stays open). Set HOST_PASSWORD in Render → Environment; never commit it.
-const HOST_PASSWORD = process.env.HOST_PASSWORD || '';
+const HOST_PASSWORD = String(process.env.HOST_PASSWORD || '').trim().replace(/^["']+|["']+$/g, '').trim();
 if (!HOST_PASSWORD) console.warn('HOST_PASSWORD is not set: anyone can create rooms.');
 function passwordOk(input) {
   if (!HOST_PASSWORD) return true;
-  const a = crypto.createHash('sha256').update(String(input || '')).digest();
+  const a = crypto.createHash('sha256').update(String(input || '').trim()).digest();
   const b = crypto.createHash('sha256').update(HOST_PASSWORD).digest();
   return crypto.timingSafeEqual(a, b);
 }
