@@ -145,10 +145,11 @@
       const pw = $('#home-pw').value;
       const res = await ask('room:create', { password: pw, name, playerId, settings: store.get('gg.settings', {}), library: { music: lib.music, quiz: lib.quiz || [], burst: [] } }, 70000);
       clearTimeout(slow); $('#home-loading').classList.add('hidden');
-      if (res && res.code === 'bad_password') { $('#home-err').textContent = 'Sai mật khẩu tạo phòng.'; $('#home-pw').focus(); return; }
+      if (res && res.code === 'bad_password') { $('#home-err').textContent = 'Sai mật khẩu tạo phòng.'; toast('Sai mật khẩu tạo phòng, kiểm tra lại nha.', 4000); $('#home-pw').focus(); return; }
       if (res && res.ok) store.set('gg.pw', $('#home-pw-remember').checked ? pw : '');
       if (!res || !res.ok) {
         $('#home-err').textContent = res && res.error && res.error !== 'timeout' ? res.error : 'Máy chủ chưa phản hồi. Web có thể đang khởi động, bạn chờ khoảng 1 phút rồi bấm lại nha.';
+        toast($('#home-err').textContent, 5000); $('#home-err').scrollIntoView({ block: 'center', behavior: 'smooth' });
         return;
       }
       $('#home-err').textContent = '';
